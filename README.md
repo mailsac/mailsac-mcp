@@ -21,7 +21,7 @@ docs or the [announcement](https://blog.mailsac.com/mailsac-mcp-server/) on the 
 | Tool | What it does | Mailsac operations |
 |---|---|---|
 | `create_test_address` | A new unique address, e.g. `signup-mf3k2a1b-9c41d2@mailsac.com`. Nothing to create first. | none |
-| `wait_for_email` | Waits until a matching email arrives (optionally by subject, sender or time), then returns the subject, text, links, the most likely confirm/reset/login link (`actionLink`) and candidate one-time codes. | 1 for every 50 seconds of waiting |
+| `wait_for_email` | Waits until a matching email arrives (optionally by subject, sender or time), then returns the subject, text, links, the most likely confirm/reset/login link (`actionLink`) and candidate one-time codes. | 3 for the email, 1 for every 50 seconds without one |
 | `list_emails` | Emails stored at an address, newest first. | 1 |
 | `read_email` | One email as text (with links and codes), HTML, raw MIME or headers. | 1 |
 | `delete_emails` | Delete one email, or all emails at an address. | 1 per call or message |
@@ -87,7 +87,7 @@ new address uses it.
 ## Operations and limits
 
 Each API call uses one [Mailsac operation](https://mailsac.com/pricing). `wait_for_email` returns the moment the
-email is there and uses one operation for every 50 seconds it waits. The free plan
+email is there: an email uses 3 operations, 50 seconds without one use 1. The free plan
 includes 1,500 operations a month; paid plans start at 25,000.
 
 ## How Mailsac knows this is the MCP server

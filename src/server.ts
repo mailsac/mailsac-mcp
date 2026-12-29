@@ -97,7 +97,7 @@ export function createServer({ client, defaultDomain, now }: Options): McpServer
             description:
                 'Wait until a matching email is at an address, then return its subject, sender, text, links, the most ' +
                 'likely confirm/reset/login link (actionLink) and candidate one-time codes. An email that is already ' +
-                'there is returned at once. Uses one Mailsac operation for every 50 seconds of waiting.',
+                'there is returned at once. An email that arrives uses 3 Mailsac operations; 50 seconds without one use 1.',
             inputSchema: {
                 address: z.string().email().describe('Address to watch'),
                 subjectContains: z.string().optional().describe('Only match emails whose subject contains this text'),
