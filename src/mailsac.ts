@@ -2,7 +2,7 @@
 // (Mailsac-Client: mcp), which Mailsac counts in aggregate, never alongside message content.
 import { randomBytes } from 'node:crypto';
 
-export const VERSION = '0.1.0';
+export const VERSION = '0.2.0';
 
 export type MessageSummary = {
     _id: string;
@@ -14,6 +14,8 @@ export type MessageSummary = {
     attachments?: string[] | null;
     size?: number;
 };
+
+export type FullMessage = MessageSummary & { text: string; codes: string[] };
 
 export type Domain = { _id: string; domain?: string };
 
@@ -60,6 +62,22 @@ export class Mailsac {
     async listMessages(address: string): Promise<MessageSummary[]> {
         const res = await this.request(`/addresses/${encodeURIComponent(address)}/messages`);
         return (await res.json()) as MessageSummary[];
+    }
+
+    /** The newest message that fits, as soon as there is one. Null when none came in time (50 seconds at most). */
+    async waitForMessage(
+        address: string,
+        filter: { timeout: number; subject?: string; from?: string; since?: string },
+    ): Promise<FullMessage | null> {
+        const query = new URLSearchParams();
+        for (const [name, value] of Object.entries(filter)) if (value !== undefined) query.set(name, String(value));
+        try {
+            const res = await this.request(`/addresses/${encodeURIComponent(address)}/messages/wait?${query}`);
+            return (await res.json()) as FullMessage;
+        } catch (err) {
+            if (err instanceof MailsacError && err.status === 404) return null;
+            throw err;
+        }
     }
 
     async readText(address: string, messageId: string, format: 'text' | 'html' | 'raw' = 'text'): Promise<string> {

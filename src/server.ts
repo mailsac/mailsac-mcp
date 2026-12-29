@@ -1,12 +1,11 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { extractCodes, extractLinks, pickActionLink } from './extract.js';
-import { Mailsac, MailsacError, MessageSummary, uniqueAddress, VERSION } from './mailsac.js';
+import { FullMessage, Mailsac, MailsacError, MessageSummary, uniqueAddress, VERSION } from './mailsac.js';
 
 export type Options = {
     client: Mailsac;
     defaultDomain: string;
-    sleep?: (ms: number) => Promise<void>;
     now?: () => number;
 };
 
@@ -33,30 +32,20 @@ function summarize(message: MessageSummary) {
     };
 }
 
-function matches(message: MessageSummary, subjectContains?: string, fromContains?: string, receivedAfter?: number) {
-    if (subjectContains && !(message.subject || '').toLowerCase().includes(subjectContains.toLowerCase())) return false;
-    if (fromContains && !(message.from || []).some((f) => f.address?.toLowerCase().includes(fromContains.toLowerCase()))) {
-        return false;
-    }
-    if (receivedAfter && new Date(message.received).getTime() < receivedAfter) return false;
-    return true;
-}
-
-async function withContent(client: Mailsac, message: MessageSummary) {
-    const body = await client.readText(message.inbox, message._id, 'text');
+function withContent(message: FullMessage) {
+    const body = message.text || '';
     const links = extractLinks(body, message.links || []);
     return {
         ...summarize(message),
         address: message.inbox,
         actionLink: pickActionLink(links),
-        codes: extractCodes(body),
+        codes: [...new Set([...(message.codes || []), ...extractCodes(body)])],
         links,
         text: truncate(body),
     };
 }
 
-export function createServer({ client, defaultDomain, sleep, now }: Options): McpServer {
-    const wait = sleep || ((ms: number) => new Promise((resolve) => setTimeout(resolve, ms)));
+export function createServer({ client, defaultDomain, now }: Options): McpServer {
     const clock = now || Date.now;
     const server = new McpServer(
         { name: 'mailsac', version: VERSION },
@@ -66,7 +55,7 @@ export function createServer({ client, defaultDomain, sleep, now }: Options): Mc
                 'use the address in the app (sign up, reset a password, request a code), wait_for_email, then follow ' +
                 'actionLink or enter one of codes, and delete_emails when done. Addresses on mailsac.com are public: ' +
                 'anyone who guesses the address can read it, so only use made-up data there, or use a private domain ' +
-                '(see list_domains). Every API call, including each poll while waiting, uses Mailsac operations.',
+                '(see list_domains). Every API call uses Mailsac operations.',
         },
     );
 
@@ -106,9 +95,9 @@ export function createServer({ client, defaultDomain, sleep, now }: Options): Mc
         {
             title: 'Wait for an email',
             description:
-                'Poll an address until a matching email arrives, then return its subject, sender, text, links, the ' +
-                'most likely confirm/reset/login link (actionLink) and candidate one-time codes. Each poll uses one ' +
-                'Mailsac operation.',
+                'Wait until a matching email is at an address, then return its subject, sender, text, links, the most ' +
+                'likely confirm/reset/login link (actionLink) and candidate one-time codes. An email that is already ' +
+                'there is returned at once. Uses one Mailsac operation for every 50 seconds of waiting.',
             inputSchema: {
                 address: z.string().email().describe('Address to watch'),
                 subjectContains: z.string().optional().describe('Only match emails whose subject contains this text'),
@@ -117,25 +106,22 @@ export function createServer({ client, defaultDomain, sleep, now }: Options): Mc
                     .string()
                     .optional()
                     .describe('ISO timestamp; ignore emails received before it (useful when an address is reused)'),
-                timeoutSeconds: z.number().int().min(5).max(300).default(60).describe('Give up after this long'),
-                pollIntervalSeconds: z.number().int().min(2).max(30).default(3),
+                timeoutSeconds: z.number().int().min(1).max(300).default(60).describe('Give up after this long'),
             },
         },
-        async ({ address, subjectContains, fromContains, receivedAfter, timeoutSeconds, pollIntervalSeconds }) => {
+        async ({ address, subjectContains, fromContains, receivedAfter, timeoutSeconds }) => {
             try {
-                const after = receivedAfter ? Date.parse(receivedAfter) : undefined;
-                if (receivedAfter && Number.isNaN(after)) throw new Error('receivedAfter must be an ISO date-time');
+                const since = receivedAfter ? new Date(receivedAfter) : undefined;
+                if (since && Number.isNaN(since.getTime())) throw new Error('receivedAfter must be an ISO date-time');
                 const deadline = clock() + timeoutSeconds * 1000;
-                let polls = 0;
-                for (;;) {
-                    polls++;
-                    const messages = await client.listMessages(address);
-                    const found = messages
-                        .filter((m) => matches(m, subjectContains, fromContains, after))
-                        .sort((a, b) => Date.parse(b.received) - Date.parse(a.received))[0];
-                    if (found) return text({ ...(await withContent(client, found)), polls });
-                    if (clock() + pollIntervalSeconds * 1000 > deadline) break;
-                    await wait(pollIntervalSeconds * 1000);
+                for (let left = timeoutSeconds; left >= 1; left = Math.floor((deadline - clock()) / 1000)) {
+                    const found = await client.waitForMessage(address, {
+                        timeout: Math.min(left, 50),
+                        subject: subjectContains || undefined,
+                        from: fromContains || undefined,
+                        since: since?.toISOString(),
+                    });
+                    if (found) return text(withContent(found));
                 }
                 return {
                     isError: true,
@@ -143,7 +129,7 @@ export function createServer({ client, defaultDomain, sleep, now }: Options): Mc
                         {
                             type: 'text' as const,
                             text:
-                                `No matching email reached ${address} within ${timeoutSeconds} seconds (${polls} checks). ` +
+                                `No matching email reached ${address} within ${timeoutSeconds} seconds. ` +
                                 'Check that the app sent to exactly this address, that its mail provider is configured, ' +
                                 'and try a longer timeout for real delivery.',
                         },

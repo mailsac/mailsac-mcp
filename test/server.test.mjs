@@ -19,16 +19,21 @@ const MESSAGE = {
 const TEXT = 'Welcome!\nYour verification code is 482913.\nConfirm: https://example.com/verify?token=abc\n' +
     'Unsubscribe: https://example.com/unsubscribe\n© 2026 Example';
 
-function fakeApi({ messagesAfterPolls = 0 } = {}) {
+// The waiting call answers with the message in its nth call, and with 404 before that.
+function fakeApi({ arrivesInCall = 1 } = {}) {
     const calls = [];
-    let lists = 0;
+    let waits = 0;
     const fetchImpl = async (url, init) => {
         calls.push({ url, method: init?.method || 'GET', headers: init?.headers });
         const path = new URL(url).pathname;
         const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
         if (path === `/api/addresses/${encodeURIComponent(ADDRESS)}/messages` && (init?.method || 'GET') === 'GET') {
-            lists++;
-            return json(lists > messagesAfterPolls ? [MESSAGE] : []);
+            return json([MESSAGE]);
+        }
+        if (path === `/api/addresses/${encodeURIComponent(ADDRESS)}/messages/wait`) {
+            api.onWait(Number(new URL(url).searchParams.get('timeout')));
+            waits++;
+            return waits >= arrivesInCall ? json({ ...MESSAGE, text: TEXT, codes: ['482913'] }) : json({ message: 'No matching email' }, 404);
         }
         if (path === `/api/text/${encodeURIComponent(ADDRESS)}/m1`) return new Response(TEXT, { status: 200 });
         if (path === `/api/addresses/${encodeURIComponent('public@mailsac.com')}/messages` && init?.method === 'DELETE') {
@@ -40,17 +45,18 @@ function fakeApi({ messagesAfterPolls = 0 } = {}) {
         if (path === `/api/addresses/${encodeURIComponent('bad@mailsac.com')}/messages`) return json({ message: 'nope' }, 401);
         return json({ message: 'not found' }, 404);
     };
-    return { calls, fetchImpl };
+    const api = { calls, fetchImpl, onWait: () => {} };
+    return api;
 }
 
-async function connect(api, now) {
+async function connect(api) {
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
     let time = 0;
+    api.onWait = (seconds) => { time += seconds * 1000; };
     const server = createServer({
         client: new Mailsac('test-key', 'https://mailsac.test/api', api.fetchImpl),
         defaultDomain: 'mailsac.com',
-        sleep: async (ms) => { time += ms; },
-        now: now || (() => time),
+        now: () => time,
     });
     await server.connect(serverTransport);
     const client = new Client({ name: 'test', version: '1.0.0' });
@@ -81,10 +87,12 @@ test('creates unique public addresses without calling the API', async () => {
 });
 
 test('waits for an email and returns the action link and code', async () => {
-    const api = fakeApi({ messagesAfterPolls: 2 });
+    const api = fakeApi({ arrivesInCall: 2 });
     const client = await connect(api);
-    const result = parse(await client.callTool({ name: 'wait_for_email', arguments: { address: ADDRESS, subjectContains: 'confirm' } }));
-    assert.equal(result.polls, 3);
+    const result = parse(await client.callTool({ name: 'wait_for_email', arguments: { address: ADDRESS, subjectContains: 'confirm', fromContains: 'example', receivedAfter: '2026-09-29T19:00:00Z', timeoutSeconds: 90 } }));
+    const waits = api.calls.map((c) => Object.fromEntries(new URL(c.url).searchParams));
+    assert.deepEqual(waits.map((w) => w.timeout), ['50', '40']);
+    assert.deepEqual([waits[0].subject, waits[0].from, waits[0].since], ['confirm', 'example', '2026-09-29T19:00:00.000Z']);
     assert.equal(result.actionLink, 'https://example.com/verify?token=abc');
     assert.equal(result.codes[0], '482913');
     assert.ok(!result.codes.includes('2026'));
@@ -95,7 +103,8 @@ test('identifies itself on every request', async () => {
     const api = fakeApi();
     const client = await connect(api);
     await client.callTool({ name: 'wait_for_email', arguments: { address: ADDRESS } });
-    assert.ok(api.calls.length >= 2);
+    await client.callTool({ name: 'list_emails', arguments: { address: ADDRESS } });
+    assert.equal(api.calls.length, 2);
     for (const call of api.calls) {
         assert.equal(call.headers['Mailsac-Client'], 'mcp');
         assert.equal(call.headers['Mailsac-Key'], 'test-key');
@@ -104,18 +113,20 @@ test('identifies itself on every request', async () => {
 });
 
 test('times out with a helpful message', async () => {
-    const api = fakeApi({ messagesAfterPolls: 1000 });
+    const api = fakeApi({ arrivesInCall: 1000 });
     const client = await connect(api);
-    const result = await client.callTool({ name: 'wait_for_email', arguments: { address: ADDRESS, timeoutSeconds: 10, pollIntervalSeconds: 3 } });
+    const result = await client.callTool({ name: 'wait_for_email', arguments: { address: ADDRESS, timeoutSeconds: 10 } });
+    assert.equal(api.calls.length, 1);
     assert.equal(result.isError, true);
     assert.match(result.content[0].text, /No matching email reached/);
 });
 
-test('filters out older mail with receivedAfter', async () => {
-    const api = fakeApi({ messagesAfterPolls: 0 });
+test('says so when receivedAfter is not a date', async () => {
+    const api = fakeApi();
     const client = await connect(api);
-    const result = await client.callTool({ name: 'wait_for_email', arguments: { address: ADDRESS, receivedAfter: '2026-09-29T21:00:00Z', timeoutSeconds: 5, pollIntervalSeconds: 2 } });
-    assert.equal(result.isError, true);
+    const result = await client.callTool({ name: 'wait_for_email', arguments: { address: ADDRESS, receivedAfter: 'yesterday' } });
+    assert.match(result.content[0].text, /ISO date-time/);
+    assert.equal(api.calls.length, 0);
 });
 
 test('explains an API key problem', async () => {

@@ -1,6 +1,6 @@
 {
   "name": "@mailsac/mcp",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "mcpName": "io.github.mailsac/mcp",
   "description": "Official Mailsac MCP server: give AI coding agents disposable test inboxes to check signup, password-reset and one-time-code emails.",
   "license": "MIT",
