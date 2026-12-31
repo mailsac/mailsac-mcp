@@ -3,7 +3,8 @@
 The official [Model Context Protocol](https://modelcontextprotocol.io) server for [Mailsac](https://mailsac.com).
 It gives AI coding agents (Claude Code, Cursor, VS Code, Claude Desktop and other MCP clients) disposable
 test inboxes, so an agent can check the email your application sends: sign-up confirmations,
-password resets, magic links and one-time codes.
+password resets, magic links and one-time codes. It can also check the email itself: how it looks in Gmail,
+Outlook and Apple Mail, what breaks there, its spam score, and whether it lands in the inbox.
 
 A typical conversation:
 
@@ -12,6 +13,10 @@ A typical conversation:
 The agent creates a unique address with Mailsac, fills in your sign-up form, waits for the confirmation
 email, follows the link, and tells you what it found. The same tools help it write and debug end-to-end
 tests for those flows.
+
+> Preview emails/order.html in all email apps and fix what looks broken.
+
+The agent sends the file to Mailsac, looks at the pictures, changes the HTML and previews it again.
 
 Read the [setup guide](https://docs.mailsac.com/en/latest/services/mcp_server/mcp_server.html) in the Mailsac
 docs or the [announcement](https://blog.mailsac.com/mailsac-mcp-server/) on the Mailsac blog.
@@ -26,6 +31,15 @@ docs or the [announcement](https://blog.mailsac.com/mailsac-mcp-server/) on the 
 | `read_email` | One email as text (with links and codes), HTML, raw MIME or headers. | 1 |
 | `delete_emails` | Delete one email, or all emails at an address. | 1 per call or message |
 | `list_domains` | Your account's private domains, to use with `create_test_address`. | 1 |
+| `check_html` | What breaks in Gmail, Outlook, Apple Mail and others, broken links and images, unfilled template fields, and how to fix each. Takes a local `.html` file, HTML, or a received email. | 1 |
+| `check_spam` | The spam score of a received email from 0 to 10, with SPF, DKIM, DMARC, blocklists and what to fix. | 1 |
+| `preview_email` | Opens an email in 10 email apps and takes 13 pictures. Takes a local `.html` file, HTML, or a received email. | 1 every 10 seconds while it waits, and one of your previews |
+| `view_preview` | Shows up to 4 of the pictures to the agent. | 1 per picture |
+| `start_placement_test` | The addresses of 22 real mailboxes at Gmail, Outlook, Yahoo and others, and a code for your email. | 1, and one of your tests once the email arrives |
+| `get_placement_test` | Where that email landed: inbox, tab, spam or missing, and what to fix. | 1 every 10 seconds while it waits |
+
+Every plan has some previews and placement tests each month, also the free one. You can buy more
+[previews](https://mailsac.com/pages/email-previews/) and [tests](https://mailsac.com/pages/email-spam-test/).
 
 ## Set up
 

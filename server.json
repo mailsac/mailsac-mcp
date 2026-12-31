@@ -2,19 +2,19 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.mailsac/mcp",
   "title": "Mailsac",
-  "description": "Official Mailsac server: test inboxes for AI coding agents to read signup, reset and OTP emails.",
+  "description": "Test inboxes, email previews, spam and inbox placement tests for AI coding agents.",
   "repository": {
     "url": "https://github.com/mailsac/mailsac-mcp",
     "source": "github"
   },
   "websiteUrl": "https://docs.mailsac.com/en/latest/services/mcp_server/mcp_server.html",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "packages": [
     {
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "@mailsac/mcp",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "transport": {
         "type": "stdio"
       },
