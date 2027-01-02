@@ -93,7 +93,8 @@ const shortPlacement = (t: PlacementTest) => {
     return {
         testId: t._id,
         status: t.status,
-        result: t.summary.text,
+        result: t.codeMissing ? 'The email arrived without the code. Add the code to the subject or the text and send it again.' : t.summary.text,
+        ...(t.status === 'expired' ? { next: 'This test was not used up. Start another one for a new code.' } : {}),
         mailboxes: { reached: t.summary.reached, spam: t.summary.spam, missing: t.summary.missing, waiting: t.summary.waiting, total: t.summary.total },
         providers: Object.fromEntries(providers),
         toFix: t.checks.filter((c) => !c.ok).map(({ name, detail, fix }) => ({ name, detail, fix })),
@@ -390,14 +391,15 @@ export function createServer({ client, defaultDomain, now, sleep }: Options): Mc
             title: 'Start an inbox placement test',
             description:
                 'Get the addresses of 22 real mailboxes at Gmail, Outlook, Yahoo, iCloud and others, and a code. Send one email ' +
-                'to all of them the way the app sends its emails, with the code in the subject or the text. Then ask ' +
+                'to each of them the way the app sends its emails, with the code in the subject or the text. The code works for 15 ' +
+                'minutes, so have the email ready before you call this. Then ask ' +
                 'get_placement_test where it landed. Uses one of the account\'s tests once the email arrives (every plan has some each month).',
             inputSchema: {},
         },
         async () => {
             try {
-                const { _id, code, addresses } = await client.startPlacementTest();
-                return text({ testId: _id, code, addresses });
+                const { _id, code, addresses, expires } = await client.startPlacementTest();
+                return text({ testId: _id, code, ...(expires ? { sendBefore: expires } : {}), addresses });
             } catch (err) {
                 return failure(err);
             }
@@ -416,7 +418,7 @@ export function createServer({ client, defaultDomain, now, sleep }: Options): Mc
         },
         async ({ testId, waitSeconds }) => {
             try {
-                return text(shortPlacement(await until(() => client.getPlacementTest(testId), (t) => t.status === 'done', waitSeconds)));
+                return text(shortPlacement(await until(() => client.getPlacementTest(testId), (t) => t.status === 'done' || t.status === 'expired', waitSeconds)));
             } catch (err) {
                 return failure(err);
             }

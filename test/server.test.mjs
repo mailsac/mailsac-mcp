@@ -245,6 +245,23 @@ test('starts an inbox placement test and says where the email landed', async () 
     assert.equal(result.result, 'Spam at Outlook');
 });
 
+test('says until when the email has to be sent, and when the code is missing or has expired', async () => {
+    const asked = [];
+    const answers = [{ codeMissing: true }, { status: 'expired', summary: { text: 'No email arrived within 15 minutes', reached: 0, spam: 0, missing: 0, waiting: 3, total: 3 } }];
+    const fetchImpl = async (url, init) => {
+        asked.push(init?.method || 'GET');
+        const more = init?.method === 'POST' ? { addresses: ['a@gmail.test'], expires: '2027-01-02T12:15:00.000Z' } : answers.shift();
+        return new Response(JSON.stringify({ ...placement(0), ...more }), { status: 200, headers: { 'content-type': 'application/json' } });
+    };
+    const client = await connect({ fetchImpl });
+    assert.equal(parse(await client.callTool({ name: 'start_placement_test', arguments: {} })).sendBefore, '2027-01-02T12:15:00.000Z');
+    const look = async () => parse(await client.callTool({ name: 'get_placement_test', arguments: { testId: 't1', waitSeconds: 0 } }));
+    assert.match((await look()).result, /without the code/);
+    const over = await look();
+    assert.deepEqual([over.status, over.result], ['expired', 'No email arrived within 15 minutes']);
+    assert.match(over.next, /not used up/);
+});
+
 test('extracts links and codes from typical emails', () => {
     assert.deepEqual(extractCodes('Your one-time code: 004512.\nOrder #123456 shipped'), ['004512']);
     assert.deepEqual(extractCodes('Total $1234.50 on 12.10.2026'), []);

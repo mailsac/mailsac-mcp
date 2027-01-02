@@ -2,7 +2,7 @@
 // (Mailsac-Client: mcp), which Mailsac counts in aggregate, never alongside message content.
 import { randomBytes } from 'node:crypto';
 
-export const VERSION = '0.3.0';
+export const VERSION = '0.3.1';
 
 export type MessageSummary = {
     _id: string;
@@ -40,7 +40,11 @@ export type Preview = {
 export type PlacementTest = {
     _id: string;
     code: string;
-    status: 'waiting' | 'running' | 'done';
+    status: 'waiting' | 'running' | 'done' | 'expired';
+    /** While it is waiting: when the code stops working. */
+    expires?: string | null;
+    /** The email came to the last address, without the code. */
+    codeMissing?: boolean;
     addresses: string[];
     subject: string | null;
     from: string | null;
